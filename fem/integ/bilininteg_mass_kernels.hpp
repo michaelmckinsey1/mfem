@@ -181,7 +181,11 @@ constexpr int NBZ3D(int MDQ)
 #if defined(MFEM_USE_HIP)
    // SmemPAMassApply3D launches (Q1D, Q1D, NBZ) blocks (z is looped inside
    // each thread), so size the batch to fill at least one 64-lane wavefront.
-   // E.g. Q1D = 2, 4, 6 gives NBZ = 16, 4, 2 (64, 64, 72 threads).
+   // E.g. Q1D = 2, 4 gives NBZ = 16, 4 (64, 64 threads). For Q1D = 6 that
+   // rule gives NBZ = 2 (72 threads: the second wavefront is 8/64 active);
+   // NBZ = 3 (108 threads, 84% of 2 wavefronts) measured 1.16x faster on
+   // MI300A (D1D = 4, 19418 elements).
+   if (MDQ == 6) { return 3; }
    return MDQ > 0 ? std::min<int>((64 + MDQ * MDQ - 1) / (MDQ * MDQ), 64) : 1;
 #else
    return MDQ > 0 ? std::min<int>(
