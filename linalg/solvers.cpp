@@ -962,8 +962,29 @@ void CGSolver::Mult(const Vector &b, Vector &x) const
    for (i = 1; true; )
    {
       alpha = nom/den;
-      add(x,  alpha, d, x);     //  x = x + alpha d
-      add(r, -alpha, z, r);     //  r = r - alpha A d
+      if (alpha != 0.0 && alpha != 1.0 && alpha != -1.0)
+      {
+         // x = x + alpha d and r = r - alpha A d in one pass; the same
+         // per-entry expressions as add(), so the results are identical.
+         const bool use_dev = x.UseDevice() || d.UseDevice() ||
+                              r.UseDevice() || z.UseDevice();
+         const int N = x.Size();
+         const real_t malpha = -alpha;
+         const auto d_d = d.Read(use_dev);
+         const auto d_z = z.Read(use_dev);
+         auto d_x = x.ReadWrite(use_dev);
+         auto d_r = r.ReadWrite(use_dev);
+         mfem::forall_switch(use_dev, N, [=] MFEM_HOST_DEVICE (int k)
+         {
+            d_x[k] = d_x[k] + alpha * d_d[k];
+            d_r[k] = d_r[k] + malpha * d_z[k];
+         });
+      }
+      else
+      {
+         add(x,  alpha, d, x);     //  x = x + alpha d
+         add(r, -alpha, z, r);     //  r = r - alpha A d
+      }
 
       if (prec)
       {
