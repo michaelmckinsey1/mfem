@@ -460,6 +460,13 @@ public:
    /// Approach the solution of the linear system by applying Jacobi smoothing.
    void Mult(const Vector &x, Vector &y) const;
 
+   /** @brief Compute y = Mult(x) and return the local (unreduced) dot product
+       x * y, fused into one pass when possible.
+
+       The dot product is computed with the same reduction (and therefore the
+       same summation order) as Vector::operator*. */
+   real_t MultDot(const Vector &x, Vector &y) const;
+
    /** @brief Approach the solution of the transposed linear system by applying
        Jacobi smoothing. */
    void MultTranspose(const Vector &x, Vector &y) const { Mult(x, y); }

@@ -13,6 +13,7 @@
 #include "lapack.hpp"
 #include "../general/annotation.hpp"
 #include "../general/forall.hpp"
+#include "../general/reducers.hpp"
 #include "../general/globals.hpp"
 #include "../fem/bilinearform.hpp"
 #include <iostream>
@@ -422,6 +423,33 @@ void OperatorJacobiSmoother::Setup(const Vector &diag)
          DI[I[i]] = delta;
       });
    }
+}
+
+real_t OperatorJacobiSmoother::MultDot(const Vector &x, Vector &y) const
+{
+   if (iterative_mode || height == 0)
+   {
+      Mult(x, y);
+      return x * y;
+   }
+   MFEM_VERIFY(x.Size() == Width(), "invalid input vector");
+   MFEM_VERIFY(y.Size() == Height(), "invalid output vector");
+   // y = D^{-1} x and x . y in one pass. The reduction is the same as in
+   // Vector::operator*: same length, reducer and per-entry term x[i]*y[i].
+   y.UseDevice(true);
+   const bool use_dev = x.UseDevice() || y.UseDevice();
+   const auto DI = dinv.Read(use_dev);
+   const auto X = x.Read(use_dev);
+   auto Y = y.Write(use_dev);
+   static Array<real_t> workspace;
+   real_t res = 0.0;
+   reduce(height, res, [=] MFEM_HOST_DEVICE (int i, real_t &r)
+   {
+      const real_t yi = DI[i] * X[i];
+      Y[i] = yi;
+      r += X[i] * yi;
+   }, SumReducer<real_t> {}, use_dev, workspace);
+   return res;
 }
 
 void OperatorJacobiSmoother::Mult(const Vector &x, Vector &y) const
@@ -988,8 +1016,28 @@ void CGSolver::Mult(const Vector &b, Vector &x) const
 
       if (prec)
       {
-         prec->Mult(r, z);      //  z = B r
-         betanom = Dot(r, z);
+         auto jacobi = dynamic_cast<const OperatorJacobiSmoother*>(prec);
+         if (jacobi && !dot_oper)
+         {
+            //  z = B r and (r, z) in one pass
+            betanom = jacobi->MultDot(r, z);
+#ifdef MFEM_USE_MPI
+            // Same as IterativeSolver::Dot: global sum when the solver has a
+            // communicator (GetComm() is MPI_COMM_NULL for local dots).
+            if (GetComm() != MPI_COMM_NULL)
+            {
+               real_t glb;
+               MPI_Allreduce(&betanom, &glb, 1, MFEM_MPI_REAL_T, MPI_SUM,
+                             GetComm());
+               betanom = glb;
+            }
+#endif
+         }
+         else
+         {
+            prec->Mult(r, z);      //  z = B r
+            betanom = Dot(r, z);
+         }
       }
       else
       {
