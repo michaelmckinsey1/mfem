@@ -178,9 +178,16 @@ constexpr int NBZ(int D1D)
 }
 constexpr int NBZ3D(int MDQ)
 {
+#if defined(MFEM_USE_HIP)
+   // SmemPAMassApply3D launches (Q1D, Q1D, NBZ) blocks (z is looped inside
+   // each thread), so size the batch to fill at least one 64-lane wavefront.
+   // E.g. Q1D = 2, 4, 6 gives NBZ = 16, 4, 2 (64, 64, 72 threads).
+   return MDQ > 0 ? std::min<int>((64 + MDQ * MDQ - 1) / (MDQ * MDQ), 64) : 1;
+#else
    return MDQ > 0 ? std::min<int>(
              (128 + MDQ * MDQ * MDQ - 1) / (MDQ * MDQ * MDQ), 64)
           : 1;
+#endif
 }
 }
 
